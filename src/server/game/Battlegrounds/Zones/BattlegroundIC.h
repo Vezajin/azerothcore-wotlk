@@ -933,6 +933,7 @@ public:
     }
 
 private:
+    friend class BattlegroundICDocksTimerTest;
     friend class BattlegroundICWorldStatesTest;
 
     uint32 closeFortressDoorsTimer;
