@@ -215,6 +215,7 @@ private:
     void DecPhase(uint32 p);
     void SetPhase(uint32 p);
     bool IsInPhase(uint32 p) const;
+    bool CanProcessEvent(SmartScriptHolder const& e) const;
 
     void SortEvents(SmartAIEventList& events);
     void RaisePriority(SmartScriptHolder& e);

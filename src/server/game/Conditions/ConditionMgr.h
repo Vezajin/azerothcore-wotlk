@@ -251,6 +251,8 @@ typedef std::map<uint32, ConditionList> ConditionReferenceContainer;//only used 
 class ConditionMgr
 {
     friend class ItemWorldObjectUpdateTest;
+    friend class SmartScriptEventStateTest;
+
 private:
     ConditionMgr();
     ~ConditionMgr();
