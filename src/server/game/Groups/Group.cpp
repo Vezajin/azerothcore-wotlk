@@ -2144,13 +2144,17 @@ void Group::UpdatePlayerOutOfRange(Player* player)
         return;
 
     WorldPacket data;
-    player->GetSession()->BuildPartyMemberStatsChangedPacket(player, &data);
-
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* member = itr->GetSource();
         if (member && (!member->IsInMap(player) || !member->IsWithinDist(player, member->GetSightRange(player), false)))
+        {
+            // Built only for a receiver: building records the aura list as sent
+            if (data.empty())
+                player->GetSession()->BuildPartyMemberStatsChangedPacket(player, &data);
+
             member->SendDirectMessage(&data);
+        }
     }
 }
 

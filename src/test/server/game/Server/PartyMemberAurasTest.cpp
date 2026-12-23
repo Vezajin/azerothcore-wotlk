@@ -17,9 +17,11 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "ByteBuffer.h"
+#include "CreatureData.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "Pet.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellAuras.h"
@@ -28,8 +30,11 @@
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
+#include <cstring>
 #include <map>
 #include <memory>
+#include <set>
+#include <utility>
 #include <vector>
 
 /*
@@ -49,10 +54,15 @@ namespace
     public:
         PartyStatsCapture() : ServerScript("PartyStatsCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
 
-        void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
+        void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
         {
-            if (Capturing && packet.GetOpcode() == SMSG_PARTY_MEMBER_STATS_FULL)
+            if (!Capturing)
+                return;
+
+            if (packet.GetOpcode() == SMSG_PARTY_MEMBER_STATS_FULL)
                 Sent.push_back(packet);
+            else if (packet.GetOpcode() == SMSG_PARTY_MEMBER_STATS)
+                Changes.emplace_back(session, packet);
         }
 
         static void EnsureRegistered()
@@ -64,6 +74,7 @@ namespace
         inline static PartyStatsCapture* Instance = nullptr;
         inline static bool Capturing = false;
         inline static std::vector<WorldPacket> Sent;
+        inline static std::vector<std::pair<WorldSession*, WorldPacket>> Changes;
     };
 
     // index -> spell id, as the client stores it
@@ -127,6 +138,23 @@ namespace
         return ReadAuraBlock(packet);
     }
 
+    std::map<uint8, uint32> ReadChangedPetAuras(WorldPacket packet)
+    {
+        ObjectGuid guid;
+        packet >> guid.ReadAsPacked();
+        EXPECT_EQ(packet.read<uint32>(), uint32(GROUP_UPDATE_FLAG_PET_AURAS));
+        std::map<uint8, uint32> entries = ReadAuraBlock(packet);
+        EXPECT_EQ(packet.rpos(), packet.size());
+        return entries;
+    }
+
+    // The client keeps what it got and overwrites only the entries an update holds
+    void Apply(std::map<uint8, uint32>& kept, std::map<uint8, uint32> const& changes)
+    {
+        for (auto const& [index, spellId] : changes)
+            kept[index] = spellId;
+    }
+
     // What a viewer that knows nothing gets: every index, the given ones set and the rest cleared
     std::map<uint8, uint32> WholeList(std::map<uint8, uint32> const& set)
     {
@@ -150,7 +178,21 @@ namespace
                     player->SetGroup(nullptr);
         }
 
-        void Add(Player* player)
+        void MakeRaid() { m_groupType = GROUPTYPE_RAID; }
+
+        // A member that is not logged in has a slot but no reference
+        void AddOffline(ObjectGuid guid, std::string const& name, uint8 subGroup)
+        {
+            MemberSlot slot;
+            slot.guid = guid;
+            slot.name = name;
+            slot.group = subGroup;
+            slot.flags = 0;
+            slot.roles = 0;
+            m_memberSlots.push_back(slot);
+        }
+
+        void Add(Player* player, uint8 subGroup = 0)
         {
             if (m_memberSlots.empty())
             {
@@ -161,16 +203,36 @@ namespace
             MemberSlot slot;
             slot.guid = player->GetGUID();
             slot.name = player->GetName();
-            slot.group = 0;
+            slot.group = subGroup;
             slot.flags = 0;
             slot.roles = 0;
             m_memberSlots.push_back(slot);
-            player->SetGroup(this, 0);
+            player->SetGroup(this, subGroup);
             _linked.push_back(player);
         }
 
     private:
         std::vector<Player*> _linked;
+    };
+
+    class TestHunterPet : public Pet
+    {
+    public:
+        explicit TestHunterPet(Player* owner) : Pet(owner, HUNTER_PET) { }
+
+        void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override { }
+        void AddToWorld() override { Object::AddToWorld(); }
+        void RemoveFromWorld() override { Object::RemoveFromWorld(); }
+        void CleanupsBeforeDelete(bool /*finalCleanup*/ = true) override { }
+
+        void ForceInitValues(ObjectGuid::LowType guidLow, CreatureTemplate const* tmpl)
+        {
+            Object::_Create(guidLow, 0, HighGuid::Pet);
+            m_objectType |= TYPEMASK_UNIT;
+            m_objectTypeId = TYPEID_UNIT;
+            m_creatureInfo = tmpl;
+            GetCharmInfo()->SetPetNumber(guidLow, false);
+        }
     };
 
     class PartyMemberAurasTest : public IntegrationTestFixture
@@ -197,6 +259,10 @@ namespace
         {
             PartyStatsCapture::Capturing = false;
             PartyStatsCapture::Sent.clear();
+            PartyStatsCapture::Changes.clear();
+            if (_pet)
+                RemovePet();
+
             _group.reset();
             IntegrationTestFixture::TearDown();
         }
@@ -222,6 +288,43 @@ namespace
             _member->GetSession()->BuildPartyMemberStatsChangedPacket(_member, &data);
             _member->SendUpdateToOutOfRangeGroupMembers();
             return data;
+        }
+
+        // One server tick: the packets the out-of-range members get, and who got them
+        std::vector<std::pair<WorldSession*, WorldPacket>> Tick()
+        {
+            PartyStatsCapture::Changes.clear();
+            PartyStatsCapture::Capturing = true;
+            _member->SendUpdateToOutOfRangeGroupMembers();
+            PartyStatsCapture::Capturing = false;
+            return PartyStatsCapture::Changes;
+        }
+
+        static void LeaveRange(Player* player) { player->Relocate(1000.0f, 0.0f, 0.0f); }
+        static void ComeIntoRange(Player* player) { player->Relocate(0.0f, 0.0f, 0.0f); }
+
+        void SummonPet()
+        {
+            _petTemplate = std::make_unique<CreatureTemplate>();
+            _petTemplate->family = CREATURE_FAMILY_WOLF;
+
+            _pet = std::make_unique<TestHunterPet>(_member);
+            _pet->ForceInitValues(90621, _petTemplate.get());
+            _pet->SetMap(_member->GetMap());
+            _member->GetMap()->GetObjectsStore().Insert<Creature>(_pet->GetGUID(), _pet.get());
+            _pet->AddToWorld();
+            _member->SetMinion(_pet.get(), true);
+            ObjectAccessor::AddObject(static_cast<Player*>(_member));
+        }
+
+        void RemovePet()
+        {
+            ObjectAccessor::RemoveObject(static_cast<Player*>(_member));
+            _member->SetMinion(_pet.get(), false);
+            _member->GetMap()->GetObjectsStore().Remove<Creature>(_pet->GetGUID());
+            _pet->RemoveAllAuras();
+            _pet->RemoveFromWorld();
+            _pet.reset();
         }
 
         // Brings the viewers up to date, so the next update holds only what changes after this
@@ -251,6 +354,8 @@ namespace
         TestPlayer* _member = nullptr;
         TestPlayer* _viewer = nullptr;
         std::unique_ptr<TestGroup> _group;
+        std::unique_ptr<CreatureTemplate> _petTemplate;
+        std::unique_ptr<TestHunterPet> _pet;
     };
 }
 
@@ -391,4 +496,106 @@ TEST_F(PartyMemberAurasTest, EntriesCarryTheAuraUpdateFlags)
     ASSERT_EQ(flags.size(), 1u);
     EXPECT_EQ(flags[0], AuraUpdateFlags(app));
     EXPECT_TRUE(flags[0] & AFLAG_DURATION);
+}
+
+// Building the packet records the aura list as sent, so an unchanged record shows that none was built
+TEST_F(PartyMemberAurasTest, NothingIsBuiltWhileEveryMemberIsInRange)
+{
+    PartyMemberAuraList const before = _member->GetSentPartyAuras();
+    AddThreeBuffs();
+
+    EXPECT_TRUE(Tick().empty());
+
+    EXPECT_EQ(_member->GetSentPartyAuras(), before);
+    EXPECT_EQ(_member->GetGroupUpdateFlag(), uint32(GROUP_UPDATE_FLAG_NONE));
+}
+
+TEST_F(PartyMemberAurasTest, MemberLeavingRangeGetsTheChangesItDidNotSee)
+{
+    _member->AddAura(_first.get(), 1, _member);
+    _member->AddAura(_middle.get(), 1, _member);
+    LeaveRange(_viewer);
+    auto sent = Tick();
+    ASSERT_EQ(sent.size(), 1u);
+    std::map<uint8, uint32> kept = ReadChangedAuras(sent.front().second);
+
+    ComeIntoRange(_viewer);
+    _member->RemoveAurasDueToSpell(MIDDLE_BUFF_ID);
+    Tick();
+    _member->AddAura(_last.get(), 1, _member);              // takes the freed slot
+    Tick();
+
+    LeaveRange(_viewer);
+    _member->AddAura(_middle.get(), 1, _member);
+    sent = Tick();
+    ASSERT_EQ(sent.size(), 1u);
+    Apply(kept, ReadChangedAuras(sent.front().second));
+
+    EXPECT_EQ(kept, WholeList({ { 0, FIRST_BUFF_ID }, { 1, LAST_BUFF_ID }, { 2, MIDDLE_BUFF_ID } }));
+}
+
+TEST_F(PartyMemberAurasTest, MemberLeavingRangeGetsThePetAuraChangesItDidNotSee)
+{
+    SummonPet();
+    _pet->AddAura(_first.get(), 1, _pet.get());
+    _pet->AddAura(_middle.get(), 1, _pet.get());
+    LeaveRange(_viewer);
+    auto sent = Tick();
+    ASSERT_EQ(sent.size(), 1u);
+    std::map<uint8, uint32> kept = ReadChangedPetAuras(sent.front().second);
+
+    ComeIntoRange(_viewer);
+    _pet->RemoveAurasDueToSpell(MIDDLE_BUFF_ID);
+    Tick();
+    _pet->AddAura(_last.get(), 1, _pet.get());
+    Tick();
+
+    LeaveRange(_viewer);
+    _pet->AddAura(_middle.get(), 1, _pet.get());
+    sent = Tick();
+    ASSERT_EQ(sent.size(), 1u);
+    Apply(kept, ReadChangedPetAuras(sent.front().second));
+
+    EXPECT_EQ(kept, WholeList({ { 0, FIRST_BUFF_ID }, { 1, LAST_BUFF_ID }, { 2, MIDDLE_BUFF_ID } }));
+}
+
+TEST_F(PartyMemberAurasTest, EveryOutOfRangeMemberGetsTheSameBytes)
+{
+    TestPlayer* loading = CreateTestPlayer(90613, "Auraloading");
+    TestPlayer* near = CreateTestPlayer(90614, "Auranear");
+    _group->Add(loading);
+    _group->Add(near);
+    loading->RemoveFromWorld();                             // on a loading screen
+    LeaveRange(_viewer);
+    AddThreeBuffs();
+
+    auto const sent = Tick();
+
+    ASSERT_EQ(sent.size(), 2u);
+    std::set<WorldSession*> const receivers = { sent[0].first, sent[1].first };
+    EXPECT_EQ(receivers, (std::set<WorldSession*>{ _viewer->GetSession(), loading->GetSession() }));
+    ASSERT_EQ(sent[0].second.size(), sent[1].second.size());
+    EXPECT_EQ(0, std::memcmp(sent[0].second.contents(), sent[1].second.contents(), sent[0].second.size()));
+}
+
+TEST_F(PartyMemberAurasTest, RaidSendsToTheOutOfRangeMemberOfAnotherSubgroup)
+{
+    _group->MakeRaid();
+    TestPlayer* other = CreateTestPlayer(90613, "Auraother");
+    _group->Add(other, 1);
+    _group->AddOffline(ObjectGuid::Create<HighGuid::Player>(90615), "Auraoffline", 1);
+    PartyMemberAuraList const before = _member->GetSentPartyAuras();
+    AddThreeBuffs();
+
+    // the offline member is nobody's receiver
+    EXPECT_TRUE(Tick().empty());
+    EXPECT_EQ(_member->GetSentPartyAuras(), before);
+
+    LeaveRange(other);
+    _member->RemoveAurasDueToSpell(LAST_BUFF_ID);
+    auto const sent = Tick();
+
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent.front().first, other->GetSession());
+    EXPECT_EQ(ReadChangedAuras(sent.front().second), WholeList({ { 0, FIRST_BUFF_ID }, { 1, MIDDLE_BUFF_ID } }));
 }
