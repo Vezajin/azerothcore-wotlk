@@ -4454,7 +4454,10 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             DoFindFriendlyMissingBuff(creatures, float(e.event.missingBuff.radius), e.event.missingBuff.spell);
 
             if (creatures.empty())
+            {
+                RecalcTimer(e, 1000, 3000);
                 return;
+            }
 
             ProcessTimedAction(e, e.event.missingBuff.repeatMin, e.event.missingBuff.repeatMax, Acore::Containers::SelectRandomContainerElement(creatures));
             break;
@@ -4878,7 +4881,10 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 }
 
                 if (!unitTarget)
+                {
+                    RecalcTimer(e, 1000, 3000);
                     return;
+                }
 
                 ProcessTimedAction(e, e.event.friendlyHealthPct.repeatMin, e.event.friendlyHealthPct.repeatMax, unitTarget);
                 break;
@@ -4911,6 +4917,8 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
 
                 if (creature)
                     ProcessTimedAction(e, e.event.distance.repeat, e.event.distance.repeat);
+                else
+                    RecalcTimer(e, 500, 500);
 
                 break;
             }
@@ -4942,6 +4950,8 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
 
                 if (gameobject)
                     ProcessTimedAction(e, e.event.distance.repeat, e.event.distance.repeat);
+                else
+                    RecalcTimer(e, 500, 500);
 
                 break;
             }
