@@ -423,9 +423,13 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
 
         if (sScriptMgr->OnPlayerReputationChange(_player, factionEntry->ID, standing, incremental))
         {
-            itr->second.Standing = standing - BaseRep;
-            itr->second.needSend = true;
-            itr->second.needSave = true;
+            bool const standingChanged = itr->second.Standing != standing - BaseRep;
+            if (standingChanged)
+            {
+                itr->second.Standing = standing - BaseRep;
+                itr->second.needSend = true;
+                itr->second.needSave = true;
+            }
 
             SetVisible(&itr->second);
 
@@ -445,12 +449,19 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
 
             UpdateRankCounters(old_rank, new_rank);
 
+            // Also without a change: retries a refused quest completion and counts factions made visible elsewhere
             _player->ReputationChanged(factionEntry);
             _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_KNOWN_FACTIONS, factionEntry->ID);
-            _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_REPUTATION, factionEntry->ID);
-            _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_EXALTED_REPUTATION, factionEntry->ID);
-            _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_REVERED_REPUTATION, factionEntry->ID);
-            _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_HONORED_REPUTATION, factionEntry->ID);
+
+            if (standingChanged)
+                _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_REPUTATION, factionEntry->ID);
+
+            if (new_rank != old_rank)
+            {
+                _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_EXALTED_REPUTATION, factionEntry->ID);
+                _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_REVERED_REPUTATION, factionEntry->ID);
+                _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GAIN_HONORED_REPUTATION, factionEntry->ID);
+            }
 
             return true;
         }
