@@ -17,6 +17,8 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field/Optional clash with them
 #include "Creature.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptDefines/PlayerScript.h"
@@ -33,6 +35,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -63,8 +66,11 @@ public:
         : PlayerScript("CharacterSheetStatsAPHookMod", { PLAYERHOOK_ON_AFTER_UPDATE_ATTACK_POWER_AND_DAMAGE }) { }
 
     void OnPlayerAfterUpdateAttackPowerAndDamage(Player* /*player*/, float& /*level*/, float& /*base_attPower*/,
-        float& attPowerMod, float& /*attPowerMultiplier*/, bool /*ranged*/) override
+        float& attPowerMod, float& /*attPowerMultiplier*/, bool ranged) override
     {
+        if (!ranged)
+            ++MeleeCalls;
+
         if (Active)
             attPowerMod += Delta;
     }
@@ -78,6 +84,7 @@ public:
     inline static AttackPowerHookMod* Instance = nullptr;
     inline static bool Active = false;
     inline static float Delta = 0.0f;
+    inline static uint32 MeleeCalls = 0;
 };
 
 int16 GetAttackPowerModPosField(Unit const* unit, bool ranged = false)
@@ -129,6 +136,171 @@ protected:
         AttackPowerHookMod::Active = false;
         AttackPowerHookMod::Delta = 0.0f;
         IntegrationTestFixture::TearDown();
+    }
+};
+struct SheetAura
+{
+    AuraType Type;
+    int32 Amount;
+    int32 MiscValue;
+    int32 MiscValueB;
+};
+
+// One aura for every way a stat reaches another sheet field, from every stat that can be its source
+std::vector<SheetAura> DependencyAuras()
+{
+    std::vector<SheetAura> auras;
+    for (int32 stat = STAT_STRENGTH; stat < MAX_STATS; ++stat)
+    {
+        auras.push_back({ SPELL_AURA_MOD_SPELL_DAMAGE_OF_STAT_PERCENT, 30, SPELL_SCHOOL_MASK_MAGIC, stat });
+        auras.push_back({ SPELL_AURA_MOD_SPELL_HEALING_OF_STAT_PERCENT, 40, stat, 0 });
+        auras.push_back({ SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, 50, stat, 0 });
+        auras.push_back({ SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT, 60, stat, 0 });
+        auras.push_back({ SPELL_AURA_MOD_MANA_REGEN_FROM_STAT, 70, stat, 0 });
+        auras.push_back({ SPELL_AURA_MOD_RATING_FROM_STAT, 80,
+            (1 << CR_CRIT_MELEE) | (1 << CR_CRIT_SPELL) | (1 << CR_DODGE), stat });
+    }
+
+    auras.push_back({ SPELL_AURA_MOD_SPELL_DAMAGE_OF_ATTACK_POWER, 30, SPELL_SCHOOL_MASK_MAGIC, 0 });
+    auras.push_back({ SPELL_AURA_MOD_SPELL_HEALING_OF_ATTACK_POWER, 40, SPELL_SCHOOL_MASK_MAGIC, 0 });
+    auras.push_back({ SPELL_AURA_MOD_ATTACK_POWER_OF_ARMOR, 2, SPELL_SCHOOL_MASK_NORMAL, 0 });
+    // Armor is only recalculated for agility and intellect, and the game only has intellect for this aura
+    auras.push_back({ SPELL_AURA_MOD_RESISTANCE_OF_STAT_PERCENT, 90, SPELL_SCHOOL_MASK_NORMAL, STAT_INTELLECT });
+    return auras;
+}
+
+std::unique_ptr<SpellInfo> MakeSheetSpell(uint32 id, SheetAura const& aura)
+{
+    std::unique_ptr<SpellInfo> spellInfo = SpellInfoBuilder()
+        .WithId(id)
+        .WithEffect(0, SPELL_EFFECT_APPLY_AURA, aura.Type)
+        .WithEffectBasePoints(0, aura.Amount)
+        .WithEffectMiscValue(0, aura.MiscValue)
+        .BuildUnique();
+    spellInfo->Effects[0].MiscValueB = aura.MiscValueB;
+    return spellInfo;
+}
+
+std::vector<uint32> SnapshotSheet(Player const* player)
+{
+    std::vector<uint32> values(player->GetValuesCount());
+    for (uint16 i = 0; i < player->GetValuesCount(); ++i)
+        values[i] = player->GetUInt32Value(i);
+
+    return values;
+}
+
+void ExpectSheetMatchesFullUpdate(Player* player)
+{
+    std::vector<uint32> const incremental = SnapshotSheet(player);
+    player->UpdateAllStats();
+    std::vector<uint32> const full = SnapshotSheet(player);
+    for (std::size_t i = 0; i < full.size(); ++i)
+        EXPECT_EQ(incremental[i], full[i]) << "update field " << i;
+}
+
+void ConfigureSheet(Player* player, uint8 playerClass)
+{
+    player->SetByteValue(UNIT_FIELD_BYTES_0, 1, playerClass);
+    player->SetLevel(80);
+    player->SetCanModifyStats(false);
+    for (uint8 stat = STAT_STRENGTH; stat < MAX_STATS; ++stat)
+        player->SetStatFlatModifier(UnitMods(UNIT_MOD_STAT_START + stat), BASE_VALUE, 100.0f + stat * 10.0f);
+
+    player->SetCreateHealth(1000);
+    player->SetCreateMana(1000);
+    player->SetCanModifyStats(true);
+    player->UpdateAllStats();
+}
+
+// Gives agility, intellect and spirit their part in crit, dodge and mana regen
+class CharacterSheetDependencyTest : public CharacterSheetStatsTest
+{
+protected:
+    static constexpr uint8 Classes[] = { CLASS_WARRIOR, CLASS_PALADIN, CLASS_HUNTER, CLASS_ROGUE, CLASS_PRIEST,
+        CLASS_DEATH_KNIGHT, CLASS_SHAMAN, CLASS_MAGE, CLASS_WARLOCK, CLASS_DRUID };
+
+    void SetUp() override
+    {
+        CharacterSheetStatsTest::SetUp();
+        for (uint8 playerClass : Classes)
+        {
+            uint32 const level80 = (playerClass - 1) * GT_MAX_LEVEL + 79;
+            sGtChanceToMeleeCritBaseStore.SetEntry(playerClass - 1, new GtChanceToMeleeCritBaseEntry{ 0.01f });
+            sGtChanceToMeleeCritStore.SetEntry(level80, new GtChanceToMeleeCritEntry{ 0.0002f });
+            sGtChanceToSpellCritBaseStore.SetEntry(playerClass - 1, new GtChanceToSpellCritBaseEntry{ 0.01f });
+            sGtChanceToSpellCritStore.SetEntry(level80, new GtChanceToSpellCritEntry{ 0.0001f });
+            sGtRegenMPPerSptStore.SetEntry(level80, new GtRegenMPPerSptEntry{ 0.005f });
+        }
+    }
+
+    void TearDown() override
+    {
+        // The DBC stores are empty in unit tests
+        for (uint8 playerClass : Classes)
+        {
+            uint32 const level80 = (playerClass - 1) * GT_MAX_LEVEL + 79;
+            sGtChanceToMeleeCritBaseStore.SetEntry(playerClass - 1, nullptr);
+            sGtChanceToMeleeCritStore.SetEntry(level80, nullptr);
+            sGtChanceToSpellCritBaseStore.SetEntry(playerClass - 1, nullptr);
+            sGtChanceToSpellCritStore.SetEntry(level80, nullptr);
+            sGtRegenMPPerSptStore.SetEntry(level80, nullptr);
+        }
+
+        CharacterSheetStatsTest::TearDown();
+    }
+
+    static void ChangeEveryStatAndCompare(Player* player)
+    {
+        for (uint8 stat = STAT_STRENGTH; stat < MAX_STATS; ++stat)
+        {
+            UnitMods const unitMod = UnitMods(UNIT_MOD_STAT_START + stat);
+            for (bool apply : { true, false })
+            {
+                SCOPED_TRACE(testing::Message() << "stat " << uint32(stat) << (apply ? " up" : " down"));
+                player->HandleStatFlatModifier(unitMod, TOTAL_VALUE, 200.0f, apply);
+                ExpectSheetMatchesFullUpdate(player);
+            }
+        }
+    }
+
+    void CheckClass(uint8 playerClass, ShapeshiftForm form = FORM_NONE)
+    {
+        TestPlayer* player = CreateTestPlayer();
+        ConfigureSheet(player, playerClass);
+        player->SetShapeshiftForm(form);
+        player->UpdateAllStats();
+
+        std::vector<SheetAura> const auras = DependencyAuras();
+        std::vector<std::unique_ptr<SpellInfo>> spells;
+        for (SheetAura const& aura : auras)
+            spells.push_back(MakeSheetSpell(9051000 + spells.size(), aura));
+
+        {
+            SCOPED_TRACE("no auras");
+            ChangeEveryStatAndCompare(player);
+        }
+
+        for (std::size_t i = 0; i < auras.size(); ++i)
+        {
+            SCOPED_TRACE(testing::Message() << "aura type " << uint32(auras[i].Type) << " misc "
+                << auras[i].MiscValue << " miscB " << auras[i].MiscValueB);
+            ASSERT_NE(player->AddAura(spells[i].get(), MAX_EFFECT_MASK, player), nullptr);
+            player->UpdateAllStats();
+            ChangeEveryStatAndCompare(player);
+            player->RemoveAllAuras();
+            player->UpdateAllStats();
+        }
+
+        {
+            SCOPED_TRACE("all auras");
+            for (std::unique_ptr<SpellInfo> const& spell : spells)
+                ASSERT_NE(player->AddAura(spell.get(), MAX_EFFECT_MASK, player), nullptr);
+
+            player->UpdateAllStats();
+            ChangeEveryStatAndCompare(player);
+            player->RemoveAllAuras();
+        }
     }
 };
 } // namespace
@@ -907,4 +1079,103 @@ TEST_F(CharacterSheetStatsTest, EnergyRegenAllowsNegativeModifierAndUsesPerFiveS
     player->Regenerate(POWER_ENERGY);
     EXPECT_EQ(player->GetPower(POWER_ENERGY), 40u);
     flatRegen->Remove();
+}
+
+TEST_F(CharacterSheetDependencyTest, WarriorSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_WARRIOR);
+}
+
+TEST_F(CharacterSheetDependencyTest, PaladinSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_PALADIN);
+}
+
+TEST_F(CharacterSheetDependencyTest, HunterSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_HUNTER);
+}
+
+TEST_F(CharacterSheetDependencyTest, RogueSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_ROGUE);
+}
+
+TEST_F(CharacterSheetDependencyTest, PriestSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_PRIEST);
+}
+
+TEST_F(CharacterSheetDependencyTest, DeathKnightSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_DEATH_KNIGHT);
+}
+
+TEST_F(CharacterSheetDependencyTest, ShamanSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_SHAMAN);
+}
+
+TEST_F(CharacterSheetDependencyTest, MageSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_MAGE);
+}
+
+TEST_F(CharacterSheetDependencyTest, WarlockSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_WARLOCK);
+}
+
+TEST_F(CharacterSheetDependencyTest, DruidSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_DRUID);
+}
+
+TEST_F(CharacterSheetDependencyTest, CatFormSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_DRUID, FORM_CAT);
+}
+
+TEST_F(CharacterSheetDependencyTest, BearFormSheetMatchesFullUpdate)
+{
+    CheckClass(CLASS_DRUID, FORM_BEAR);
+}
+
+TEST_F(CharacterSheetDependencyTest, StrengthLeavesSpellPowerAndManaRegenAlone)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureSheet(player, CLASS_MAGE);
+    player->SetInt32Value(PLAYER_FIELD_MOD_HEALING_DONE_POS, 12345);
+    player->SetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, 12345.0f);
+
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, 200.0f, true);
+
+    EXPECT_EQ(player->GetInt32Value(PLAYER_FIELD_MOD_HEALING_DONE_POS), 12345);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER), 12345.0f);
+}
+
+TEST_F(CharacterSheetDependencyTest, AgilityUpdatesMeleeAttackPowerOnce)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureSheet(player, CLASS_WARRIOR);
+    AttackPowerHookMod::MeleeCalls = 0;
+
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_AGILITY, TOTAL_VALUE, 200.0f, true);
+
+    EXPECT_EQ(AttackPowerHookMod::MeleeCalls, 1u);
+}
+
+TEST_F(CharacterSheetDependencyTest, IntellectUpdatesMeleeAttackPowerOnce)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureSheet(player, CLASS_SHAMAN);
+    std::unique_ptr<SpellInfo> const spell = MakeSheetSpell(9051100,
+        { SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, 50, STAT_INTELLECT, 0 });
+    ASSERT_NE(player->AddAura(spell.get(), MAX_EFFECT_MASK, player), nullptr);
+    AttackPowerHookMod::MeleeCalls = 0;
+
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_INTELLECT, TOTAL_VALUE, 200.0f, true);
+
+    EXPECT_EQ(AttackPowerHookMod::MeleeCalls, 1u);
+    player->RemoveAllAuras();
 }

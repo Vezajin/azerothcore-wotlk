@@ -128,28 +128,26 @@ bool Player::UpdateStats(Stats stat)
             break;
     }
 
-    if (stat == STAT_STRENGTH)
-    {
+    // UpdateArmor() has already updated melee attack power for agility and intellect
+    if (stat != STAT_AGILITY && stat != STAT_INTELLECT &&
+        (stat == STAT_STRENGTH || HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, stat)))
         UpdateAttackPowerAndDamage(false);
-        if (HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT, stat))
-            UpdateAttackPowerAndDamage(true);
-    }
-    else if (stat == STAT_AGILITY)
-    {
-        UpdateAttackPowerAndDamage(false);
-        UpdateAttackPowerAndDamage(true);
-    }
-    else
-    {
-        // Need update (exist AP from stat auras)
-        if (HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, stat))
-            UpdateAttackPowerAndDamage(false);
-        if (HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT, stat))
-            UpdateAttackPowerAndDamage(true);
-    }
 
-    UpdateSpellDamageAndHealingBonus();
-    UpdateManaRegen();
+    if (stat == STAT_AGILITY || HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT, stat))
+        UpdateAttackPowerAndDamage(true);
+
+    // Stats reach spell power only through auras; attack power has too many sources to narrow those down
+    AuraEffectList const& damageOfStat = GetAuraEffectsByType(SPELL_AURA_MOD_SPELL_DAMAGE_OF_STAT_PERCENT);
+    bool const damageFromStat = std::any_of(damageOfStat.begin(), damageOfStat.end(),
+        [stat](AuraEffect const* aurEff) { return aurEff->GetMiscValueB() == stat; });
+    if (damageFromStat || HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_SPELL_HEALING_OF_STAT_PERCENT, stat)
+        || HasAuraType(SPELL_AURA_MOD_SPELL_DAMAGE_OF_ATTACK_POWER)
+        || HasAuraType(SPELL_AURA_MOD_SPELL_HEALING_OF_ATTACK_POWER))
+        UpdateSpellDamageAndHealingBonus();
+
+    if (stat == STAT_INTELLECT || stat == STAT_SPIRIT
+        || HasAuraTypeWithMiscvalue(SPELL_AURA_MOD_MANA_REGEN_FROM_STAT, stat))
+        UpdateManaRegen();
 
     // Update ratings in exist SPELL_AURA_MOD_RATING_FROM_STAT and only depends from stat
     uint32 mask = 0;
@@ -733,9 +731,10 @@ void Player::UpdateAllCritPercentages()
 {
     float value = GetMeleeCritFromAgility();
 
-    SetBaseModPctValue(CRIT_PERCENTAGE, value);
-    SetBaseModPctValue(OFFHAND_CRIT_PERCENTAGE, value);
-    SetBaseModPctValue(RANGED_CRIT_PERCENTAGE, value);
+    // Set directly: SetBaseModPctValue() would calculate each percentage a second time
+    m_auraBasePctMod[CRIT_PERCENTAGE] = value;
+    m_auraBasePctMod[OFFHAND_CRIT_PERCENTAGE] = value;
+    m_auraBasePctMod[RANGED_CRIT_PERCENTAGE] = value;
 
     UpdateCritPercentage(BASE_ATTACK);
     UpdateCritPercentage(OFF_ATTACK);
