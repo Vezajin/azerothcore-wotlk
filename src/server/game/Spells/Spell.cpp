@@ -2557,7 +2557,7 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
 {
     Unit* unitCaster = m_caster->ToUnit();
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex))
+        if ((effectMask & (1 << effIndex)) && (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex)))
             effectMask &= ~(1 << effIndex);
 
     // no effects left
@@ -2574,7 +2574,7 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
 
     // Check for effect immune skip if immuned
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
+        if ((effectMask & (1 << effIndex)) && target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
             effectMask &= ~(1 << effIndex);
 
     ObjectGuid targetGUID = target->GetGUID();
