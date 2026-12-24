@@ -979,7 +979,7 @@ void Map::CreatureRelocation(Creature* creature, float x, float y, float z, floa
     creature->UpdateObjectVisibility(false);
 }
 
-void Map::GameObjectRelocation(GameObject* go, float x, float y, float z, float o)
+void Map::GameObjectRelocation(GameObject* go, float x, float y, float z, float o, bool updateVisibility /*= true*/)
 {
     Cell old_cell = go->GetCurrentCell();
     Cell new_cell(x, y);
@@ -997,10 +997,11 @@ void Map::GameObjectRelocation(GameObject* go, float x, float y, float z, float 
     go->Relocate(x, y, z, o);
     go->UpdateModelPosition();
     go->SetPositionDataUpdate();
-    go->UpdateObjectVisibility(false);
+    if (updateVisibility)
+        go->UpdateObjectVisibility(false);
 }
 
-void Map::DynamicObjectRelocation(DynamicObject* dynObj, float x, float y, float z, float o)
+void Map::DynamicObjectRelocation(DynamicObject* dynObj, float x, float y, float z, float o, bool updateVisibility /*= true*/)
 {
     Cell old_cell = dynObj->GetCurrentCell();
     Cell new_cell(x, y);
@@ -1017,7 +1018,8 @@ void Map::DynamicObjectRelocation(DynamicObject* dynObj, float x, float y, float
 
     dynObj->Relocate(x, y, z, o);
     dynObj->SetPositionDataUpdate();
-    dynObj->UpdateObjectVisibility(false);
+    if (updateVisibility)
+        dynObj->UpdateObjectVisibility(false);
 }
 
 void Map::AddCreatureToMoveList(Creature* c)

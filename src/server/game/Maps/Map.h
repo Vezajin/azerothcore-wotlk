@@ -207,8 +207,8 @@ public:
 
     void PlayerRelocation(Player*, float x, float y, float z, float o);
     void CreatureRelocation(Creature* creature, float x, float y, float z, float o);
-    void GameObjectRelocation(GameObject* go, float x, float y, float z, float o);
-    void DynamicObjectRelocation(DynamicObject* go, float x, float y, float z, float o);
+    void GameObjectRelocation(GameObject* go, float x, float y, float z, float o, bool updateVisibility = true);
+    void DynamicObjectRelocation(DynamicObject* go, float x, float y, float z, float o, bool updateVisibility = true);
 
     template<class T, class CONTAINER> void Visit(Cell const& cell, TypeContainerVisitor<T, CONTAINER>& visitor);
 

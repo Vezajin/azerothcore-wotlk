@@ -61,6 +61,8 @@ public:
     void Update(uint32 diff) override;
     void DelayedUpdate(uint32 diff) override;
     void UpdatePosition(float x, float y, float z, float o);
+    // Whether the ship has moved far enough since its objects last ran a visibility pass
+    static bool IsPassengerVisibilityDue(Position const& lastPass, Position const& current, float requiredMoveDistSq);
 
     void AddPassenger(WorldObject* passenger, bool withAll = false) override;
     void RemovePassenger(WorldObject* passenger, bool withAll = false) override;
@@ -88,6 +90,7 @@ private:
     bool TeleportTransport(uint32 newMapid, float x, float y, float z, float o);
     void DelayedTeleportTransport();
     void UpdatePassengerPositions(PassengerSet& passengers);
+    void UpdatePassengerVisibility();
     void DoEventIfAny(KeyFrame const& node, bool departure);
 
     uint32 HandleFirstDepartureSync(uint32 diff);
@@ -108,6 +111,7 @@ private:
     bool _triggeredDepartureEvent;
 
     PassengerSet _staticPassengers;
+    Position _lastVisibilityPosition;
     mutable std::mutex Lock;
     bool _passengersLoaded;
     bool _delayedTeleport;

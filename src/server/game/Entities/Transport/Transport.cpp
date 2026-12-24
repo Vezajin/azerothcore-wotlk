@@ -21,8 +21,10 @@
 #include "Common.h"
 #include "Config.h"
 #include "DBCStores.h"
+#include "DynamicVisibility.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
+#include "GridNotifiers.h"
 #include "MapMgr.h"
 #include "MapReference.h"
 #include "ObjectMgr.h"
@@ -31,7 +33,9 @@
 #include "Spell.h"
 #include "Vehicle.h"
 #include "WorldModel.h"
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace
 {
@@ -236,6 +240,7 @@ void MotionTransport::Update(uint32 diff)
         SetPathProgress(GetPathProgress() + diff);
 
     uint32 timer = GetPathProgress() % GetPeriod();
+    bool const wasMoving = IsMoving();
 
     // Set current waypoint
     // Desired outcome: _currentFrame->DepartureTime < timer < _nextFrame->ArriveTime
@@ -293,6 +298,10 @@ void MotionTransport::Update(uint32 diff)
                 return; // Update more in new map thread
     }
 
+    // Show the objects where the ship came to rest
+    if (wasMoving && !IsMoving())
+        UpdatePassengerVisibility();
+
     // Set position
     _positionChangeTimer.Update(diff);
     if (_positionChangeTimer.Passed())
@@ -344,6 +353,36 @@ void MotionTransport::UpdatePosition(float x, float y, float z, float o)
         LoadStaticPassengers();
     else
         UpdatePassengerPositions(_staticPassengers);
+
+    if (IsPassengerVisibilityDue(_lastVisibilityPosition, *this,
+        DynamicVisibilityMgr::GetReqMoveDistSq(GetMap()->GetEntry()->map_type)))
+        UpdatePassengerVisibility();
+}
+
+bool MotionTransport::IsPassengerVisibilityDue(Position const& lastPass, Position const& current, float requiredMoveDistSq)
+{
+    // An object 40 yards off the center moves 40 yards for each radian the ship turns
+    float const turn = NormalizeOrientation(current.GetOrientation() - lastPass.GetOrientation() + M_PI) - M_PI;
+    float const moved = lastPass.GetExactDist(current) + std::abs(turn) * 40.0f;
+    return moved * moved >= requiredMoveDistSq;
+}
+
+void MotionTransport::UpdatePassengerVisibility()
+{
+    // Also reach the players the objects have just moved out of range of
+    float const margin = std::min(_lastVisibilityPosition.GetExactDist(this), 10.0f);
+    _lastVisibilityPosition.Relocate(*this);
+
+    for (PassengerSet const* passengers : { &_passengers, &_staticPassengers })
+        for (WorldObject* passenger : *passengers)
+        {
+            // Units limit their own passes
+            if (passenger->GetMap() != GetMap() || (!passenger->IsGameObject() && !passenger->IsDynamicObject()))
+                continue;
+
+            Acore::VisibleChangesNotifier notifier(*passenger);
+            Cell::VisitObjects(passenger, notifier, passenger->GetVisibilityRange() + margin);
+        }
 }
 
 void MotionTransport::AddPassenger(WorldObject* passenger, bool withAll)
@@ -763,11 +802,12 @@ void MotionTransport::UpdatePassengerPositions(PassengerSet& passengers)
                 if (passenger->IsInWorld())
                     GetMap()->PlayerRelocation(passenger->ToPlayer(), x, y, z, o);
                 break;
+            // Their visibility waits for UpdatePassengerVisibility()
             case TYPEID_GAMEOBJECT:
-                GetMap()->GameObjectRelocation(passenger->ToGameObject(), x, y, z, o);
+                GetMap()->GameObjectRelocation(passenger->ToGameObject(), x, y, z, o, false);
                 break;
             case TYPEID_DYNAMICOBJECT:
-                GetMap()->DynamicObjectRelocation(passenger->ToDynObject(), x, y, z, o);
+                GetMap()->DynamicObjectRelocation(passenger->ToDynObject(), x, y, z, o, false);
                 break;
             default:
                 break;
