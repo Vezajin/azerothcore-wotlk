@@ -221,9 +221,10 @@ void Map::LoadGrid(float x, float y)
 
 void Map::LoadAllGrids()
 {
-    for (uint32 cellX = 0; cellX < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellX++)
-        for (uint32 cellY = 0; cellY < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellY++)
-            LoadGrid((cellX + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL, (cellY + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL);
+    // Loading a grid loads all its cells. Highest coordinates first, which is the order spawns load in.
+    for (uint32 gridX = MAX_NUMBER_OF_GRIDS; gridX-- > 0;)
+        for (uint32 gridY = MAX_NUMBER_OF_GRIDS; gridY-- > 0;)
+            EnsureGridLoaded(Cell(CellCoord(gridX * MAX_NUMBER_OF_CELLS, gridY * MAX_NUMBER_OF_CELLS)));
 }
 
 void Map::LoadGridsInRange(Position const& center, float radius)
