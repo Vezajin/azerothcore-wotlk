@@ -52,6 +52,11 @@ void PointMovementGenerator<T>::DoInitialize(T* unit)
     }
 
     i_recalculateSpeed = false;
+
+    // MotionMaster::MoveCharge launches the path the spell has checked itself
+    if (id == EVENT_CHARGE_PREPATH)
+        return;
+
     Movement::MoveSplineInit init(unit);
 
     if (_reverseOrientation)
