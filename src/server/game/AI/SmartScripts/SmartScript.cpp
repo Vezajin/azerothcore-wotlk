@@ -1333,7 +1333,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             if (!me->GetMap()->IsDungeon())
             {
                 ObjectVector units;
-                GetWorldObjectsInDist(units, static_cast<float>(e.target.unitRange.maxDist));
+                GetWorldObjectsInDist(units, static_cast<float>(e.target.unitRange.maxDist), GRID_MAP_TYPE_MASK_PLAYER);
 
                 if (!units.empty() && GetBaseObject())
                     for (WorldObject* unit : units)
@@ -3753,7 +3753,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
             }
 
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.unitRange.maxDist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.unitRange.maxDist), GRID_MAP_TYPE_MASK_CREATURE);
 
             for (WorldObject* unit : units)
             {
@@ -3781,7 +3781,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         case SMART_TARGET_CREATURE_DISTANCE:
         {
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.unitDistance.dist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.unitDistance.dist), GRID_MAP_TYPE_MASK_CREATURE);
 
             for (WorldObject* unit : units)
             {
@@ -3809,7 +3809,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         case SMART_TARGET_GAMEOBJECT_DISTANCE:
         {
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.goDistance.dist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.goDistance.dist), GRID_MAP_TYPE_MASK_GAMEOBJECT);
 
             for (WorldObject* unit : units)
             {
@@ -3840,7 +3840,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
             }
 
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.goRange.maxDist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.goRange.maxDist), GRID_MAP_TYPE_MASK_GAMEOBJECT);
 
             for (WorldObject* unit : units)
             {
@@ -3887,7 +3887,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         case SMART_TARGET_PLAYER_RANGE:
         {
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerRange.maxDist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerRange.maxDist), GRID_MAP_TYPE_MASK_PLAYER);
 
             if (!units.empty() && baseObject)
                 for (WorldObject* unit : units)
@@ -3902,7 +3902,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         case SMART_TARGET_PLAYER_DISTANCE:
         {
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerDistance.dist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerDistance.dist), GRID_MAP_TYPE_MASK_PLAYER);
 
             for (WorldObject* unit : units)
                 if (IsPlayer(unit))
@@ -4065,7 +4065,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         case SMART_TARGET_PLAYER_WITH_AURA:
         {
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerDistance.dist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerDistance.dist), GRID_MAP_TYPE_MASK_PLAYER);
 
             for (WorldObject* unit : units)
                 if (IsPlayer(unit) && unit->ToPlayer()->IsAlive() && !unit->ToPlayer()->IsGameMaster())
@@ -4081,7 +4081,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         case SMART_TARGET_ROLE_SELECTION:
         {
             ObjectVector units;
-            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerDistance.dist));
+            GetWorldObjectsInDist(units, static_cast<float>(e.target.playerDistance.dist), GRID_MAP_TYPE_MASK_PLAYER);
             // 1 = Tanks, 2 = Healer, 4 = Damage
             uint32 roleMask = e.target.roleSelection.roleMask;
             for (WorldObject* unit : units)
@@ -4272,7 +4272,7 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
             float const dist = e.target.sharedOwnerEntities.maxDist ? (float)e.target.sharedOwnerEntities.maxDist : ref->GetVisibilityRange();
 
             ObjectVector units;
-            GetWorldObjectsInDist(units, dist);
+            GetWorldObjectsInDist(units, dist, wantGameObject ? GRID_MAP_TYPE_MASK_GAMEOBJECT : GRID_MAP_TYPE_MASK_CREATURE);
 
             for (WorldObject* unit : units)
             {
@@ -4301,14 +4301,14 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
     }
 }
 
-void SmartScript::GetWorldObjectsInDist(ObjectVector& targets, float dist) const
+void SmartScript::GetWorldObjectsInDist(ObjectVector& targets, float dist, uint32 mapTypeMask) const
 {
     WorldObject* obj = GetBaseObject();
     if (!obj)
         return;
 
     Acore::AllWorldObjectsInRange u_check(obj, dist);
-    Acore::WorldObjectListSearcher<Acore::AllWorldObjectsInRange> searcher(obj, targets, u_check);
+    Acore::WorldObjectListSearcher<Acore::AllWorldObjectsInRange> searcher(obj, targets, u_check, mapTypeMask);
     Cell::VisitObjects(obj, searcher, dist);
 }
 
@@ -4955,7 +4955,9 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
         {
             uint32 playerCount = 0;
             ObjectVector targets;
-            GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearPlayer.radius));
+            // A count of 0 also fires with no player near, as the search then still finds the script's own object
+            GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearPlayer.radius),
+                e.event.nearPlayer.minCount ? GRID_MAP_TYPE_MASK_PLAYER : GRID_MAP_TYPE_MASK_ALL);
 
             if (!targets.empty())
             {
@@ -4991,7 +4993,11 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
         {
             uint32 unitCount = 0;
             ObjectVector targets;
-            GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearUnit.range));
+            uint32 typeMask = GRID_MAP_TYPE_MASK_ALL; // kept for a count of 0, as for the players above
+            if (e.event.nearUnit.count)
+                typeMask = e.event.nearUnit.type ? GRID_MAP_TYPE_MASK_GAMEOBJECT : GRID_MAP_TYPE_MASK_CREATURE;
+
+            GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearUnit.range), typeMask);
 
             if (!targets.empty())
             {

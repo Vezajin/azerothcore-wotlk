@@ -35,6 +35,9 @@ public:
     TestMap();
     ~TestMap() override;
 
+    // Lets a test put an object where grid searches find it
+    using Map::AddToGrid;
+
     // Must be called before constructing TestMap to insert fake DBC entry
     // and initialize script registries
     static void EnsureDBC();
