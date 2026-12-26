@@ -23,6 +23,7 @@
 #include "SpellAuraDefines.h"
 #include "Util.h"
 #include <stack>
+#include <vector>
 
 class Unit;
 class SpellInfo;
@@ -715,7 +716,8 @@ private:
             : _auraApplication(auraApplication), _currentScriptState(currentScriptState), _defaultActionPrevented(defaultActionPrevented)
         {}
     };
-    typedef std::stack<ScriptStateStore> ScriptStateStack;
+    // Not the default deque, which with libstdc++ allocates 576 bytes as soon as it is built
+    typedef std::stack<ScriptStateStore, std::vector<ScriptStateStore>> ScriptStateStack;
     ScriptStateStack m_scriptStates;
 
 public:

@@ -38,7 +38,7 @@ TaskScheduler& TaskScheduler::Update(std::size_t const milliseconds, success_t c
 
 TaskScheduler& TaskScheduler::Async(std::function<void()> const& callable)
 {
-    _asyncHolder.push(callable);
+    _asyncHolder.push_back(callable);
     return *this;
 }
 
@@ -84,8 +84,10 @@ void TaskScheduler::Dispatch(success_t const& callback)
     // Process all asyncs
     while (!_asyncHolder.empty())
     {
-        _asyncHolder.front()();
-        _asyncHolder.pop();
+        // taken out first, as a task that adds or cancels tasks would move or destroy it
+        std::function<void()> const task = std::move(_asyncHolder.front());
+        _asyncHolder.erase(_asyncHolder.begin());
+        task();
 
         // If the validation failed abort the dispatching here.
         if (!_predicate())

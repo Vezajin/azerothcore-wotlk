@@ -23,7 +23,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <queue>
 #include <set>
 #include <vector>
 
@@ -164,7 +163,8 @@ class TaskScheduler
     /// The Task Queue which contains all task objects.
     TaskQueue _task_holder;
 
-    typedef std::queue<std::function<void()>> AsyncHolder;
+    // A vector allocates nothing while empty, unlike a deque with libstdc++ or a list with MSVC
+    typedef std::vector<std::function<void()>> AsyncHolder;
 
     /// Contains all asynchronous tasks which will be invoked at
     /// the next update tick.
