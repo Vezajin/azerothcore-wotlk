@@ -21,6 +21,7 @@
 #include "Battleground.h"
 #include "BattlegroundScore.h"
 #include "WorldStateDefines.h"
+#include <iterator>
 
 #define BG_AV_CAPTIME                   240000  // 4:00
 #define BG_AV_SNOWFALL_FIRSTCAP         300000  // 5:00 but i also have seen 4:05
@@ -104,7 +105,7 @@ enum BG_AV_Sounds
 
 enum BG_AV_OTHER_VALUES
 {
-    AV_STATICCPLACE_MAX          = 157,
+    AV_STATICCPLACE_MAX          = 144,
     AV_NORTH_MINE                = 0,
     AV_SOUTH_MINE                = 1,
     AV_MINE_TICK_TIMER           = 45000,
@@ -1034,7 +1035,7 @@ const uint32 BG_AV_CreatureInfo[AV_NPC_INFO_MAX] =
 };
 
 //x, y, z, o, static_creature_info-id
-const float BG_AV_StaticCreaturePos[AV_STATICCPLACE_MAX][5] = // 157
+const float BG_AV_StaticCreaturePos[][5] =
 {
     //static creatures
     { -1235.31f, -340.777f, 60.5088f, 3.31613f, 0 }, // 2225 - Zora Guthrek
@@ -1193,6 +1194,8 @@ const float BG_AV_StaticCreaturePos[AV_STATICCPLACE_MAX][5] = // 157
     { 572.7764f, -41.2713f, 37.6083f, 4.5694f, 49 },  // 13438 - Wing Commander Slidore
     { 568.903f, -49.0058f, 38.4363f, 0.279571f, 50 }, // 13438 - Wing Commander Vipore
 };
+
+static_assert(std::size(BG_AV_StaticCreaturePos) == AV_STATICCPLACE_MAX);
 
 const uint32 BG_AV_StaticCreatureInfo[51] =
 {
