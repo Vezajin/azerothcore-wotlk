@@ -2538,6 +2538,19 @@ Stats.Limits.Crit  = 95.0
 Rate.Reputation.Gain = 1
 
 #
+#    Rate.Reputation.Gain.Honored
+#    Rate.Reputation.Gain.Revered
+#        Description: Reputation gain rate by the player's standing with the faction.
+#                     Rate.Reputation.Gain applies below Honored and to every reputation loss,
+#                     .Honored from Honored until Revered, .Revered from Revered through Exalted.
+#                     A gain that crosses a limit is split, each part at its own rate.
+#        Default:     1 - (Rate.Reputation.Gain.Honored)
+#                     1 - (Rate.Reputation.Gain.Revered)
+
+Rate.Reputation.Gain.Honored = 1
+Rate.Reputation.Gain.Revered = 1
+
+#
 #    Rate.Reputation.LowLevel.Kill
 #        Description: Reputation gain from killing low level (grey) creatures.
 #        Default:     1
@@ -2563,7 +2576,7 @@ Rate.Reputation.RecruitAFriendBonus = 0.1
 #    Rate.Reputation.Gain.AB
 #    Rate.Reputation.Gain.AV
 #        Description: Reputation bonus rate for WSG, AB and AV battlegrounds.
-#                     This is applied IN ADDITION to the global Rate.Reputation.Gain.
+#                     This is applied IN ADDITION to the Rate.Reputation.Gain rate of the player's standing.
 #        Default:     1
 
 Rate.Reputation.Gain.WSG = 1

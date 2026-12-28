@@ -378,6 +378,37 @@ bool ReputationMgr::SetReputation(FactionEntry const* factionEntry, float standi
     return res;
 }
 
+// Each tier has its own gain rate, so a gain that crosses a limit is split. Losses always use the base rate.
+static float ApplyReputationRate(int32 standing, float amount)
+{
+    float rate = sWorld->getRate(RATE_REPUTATION_GAIN);
+    float gain = amount * rate;
+    if (amount <= 0.f)
+        return gain;
+
+    float kept = 0.f;
+    for (auto const& [rankBelow, config] : { std::pair(REP_FRIENDLY, RATE_REPUTATION_GAIN_HONORED), std::pair(REP_HONORED, RATE_REPUTATION_GAIN_REVERED) })
+    {
+        int32 const limit = ReputationMgr::ReputationRankToStanding(rankBelow) + 1;
+        float const nextRate = sWorld->getRate(config);
+        if (standing >= limit)
+            gain = amount * nextRate;
+        else
+        {
+            float const room = limit - standing;
+            if (gain <= room)
+                break;
+
+            // rate > 0 here, as gain exceeds a positive room.
+            gain = (gain - room) * nextRate / rate;
+            kept += room;
+            standing = limit;
+        }
+        rate = nextRate;
+    }
+    return kept + gain;
+}
+
 bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, float stand, bool incremental, Optional<ReputationRank> repMaxCap)
 {
     FactionStateList::iterator itr = _factions.find(factionEntry->reputationListID);
@@ -387,7 +418,7 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
 
         if (incremental)
         {
-            stand *= sWorld->getRate(RATE_REPUTATION_GAIN);
+            stand = ApplyReputationRate(itr->second.Standing + BaseRep, stand);
         }
 
         int32 standing = 0;
