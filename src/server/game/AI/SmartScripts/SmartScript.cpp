@@ -5276,6 +5276,12 @@ void SmartScript::UpdateTimer(SmartScriptHolder& e, uint32 const diff)
                 executionStack.pop_back();
                 ProcessEvent(*stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
             }
+            // RetryLater() set this flag on a failed cast: a repeat time written since must not delay the retry.
+            // Interrupting casts keep it, as every try cancels what the creature is casting
+            if ((e.event.event_flags & SMART_EVENT_FLAG_TEMP_IGNORE_CHANCE_ROLL)
+                && !(e.GetActionType() == SMART_ACTION_CAST && (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)))
+                e.timer = std::min<uint32>(e.timer, 1200);
+
             if (e.GetScriptType() == SMART_SCRIPT_TYPE_TIMED_ACTIONLIST)
             {
                 e.enableTimed = false;//disable event if it is in an ActionList and was processed once
