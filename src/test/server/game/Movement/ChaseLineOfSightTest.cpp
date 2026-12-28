@@ -185,6 +185,39 @@ TEST_F(ChaseLineOfSightTest, RunningChaserKeepsItsSplineWhileTargetStandsStillOu
     EXPECT_EQ(SplineId(), launched);
 }
 
+TEST_F(ChaseLineOfSightTest, UnreachableFlagIsClearedForATargetBackInMeleeReach)
+{
+    // close enough that the chaser has no reason to move
+    _target->Relocate(0.3f, 0.0f, 0.0f);
+    _chaser->SetCannotReachTarget(_target->GetGUID());
+    StartChase();
+    Update(100);
+
+    ASSERT_FALSE(IsRunning());
+    EXPECT_FALSE(_chaser->IsEvadingAttacks());
+}
+
+TEST_F(ChaseLineOfSightTest, UnreachableFlagIsClearedWhileCombatMovementIsPaused)
+{
+    _target->Relocate(1.0f, 0.0f, 0.0f);
+    _chaser->SetCannotReachTarget(_target->GetGUID());
+    StartChase();
+    _chaser->AddUnitState(UNIT_STATE_NO_COMBAT_MOVEMENT);
+    Update(100);
+
+    EXPECT_FALSE(_chaser->IsEvadingAttacks());
+}
+
+TEST_F(ChaseLineOfSightTest, UnreachableFlagStaysForATargetOutOfReach)
+{
+    _chaser->SetCannotReachTarget(_target->GetGUID());
+    StartChase();
+    _chaser->AddUnitState(UNIT_STATE_NO_COMBAT_MOVEMENT);
+    Update(100);
+
+    EXPECT_TRUE(_chaser->IsEvadingAttacks());
+}
+
 TEST_F(ChaseLineOfSightTest, TargetMovingOutOfSightRelaunchesAtOnce)
 {
     StartChase();

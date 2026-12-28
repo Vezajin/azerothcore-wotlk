@@ -32,6 +32,12 @@ static bool IsMutualChase(Unit* owner, Unit* target)
     return target->GetVictim() == owner;
 }
 
+// A creature that can swing at its target must stay attackable, whatever a path to it said
+static bool CanSwingAt(Creature const* creature, Unit const* target)
+{
+    return creature->IsWithinMeleeRange(target) && creature->IsWithinLOSInMap(target);
+}
+
 inline float GetChaseRange(Unit const* owner, Unit const* target)
 {
     float hitboxSum = owner->GetCombatReach() + target->GetCombatReach();
@@ -191,7 +197,8 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
         _fallbackPositioning = false;
         if (cOwner)
         {
-            cOwner->SetCannotReachTarget(GetTarget()->GetGUID());
+            if (!CanSwingAt(cOwner, GetTarget()))
+                cOwner->SetCannotReachTarget(GetTarget()->GetGUID());
 
             if (cOwner->IsPet() || cOwner->IsControlledByPlayer())
                 cOwner->AttackStop();
@@ -233,6 +240,12 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     if (!owner || !owner->IsAlive())
         return false;
 
+    Creature* cOwner = owner->ToCreature();
+
+    // nothing below clears the flag for a target that came back into reach without the chaser having to move
+    if (cOwner && cOwner->CanNotReachTarget() && CanSwingAt(cOwner, GetTarget()))
+        cOwner->SetCannotReachTarget();
+
     if (owner->HasUnitState(UNIT_STATE_NO_COMBAT_MOVEMENT)) // script paused combat movement
     {
         owner->StopMoving();
@@ -243,7 +256,6 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         return true;
     }
 
-    Creature* cOwner = owner->ToCreature();
     bool isStoppedBecauseOfCasting = cOwner && cOwner->IsMovementPreventedByCasting();
 
     // the owner might be unable to move (rooted or casting), or we have lost the target, pause movement
@@ -371,7 +383,8 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
             // can we get to the target?
             if (cOwner && !target->isInAccessiblePlaceFor(cOwner))
             {
-                cOwner->SetCannotReachTarget(target->GetGUID());
+                if (!CanSwingAt(cOwner, target))
+                    cOwner->SetCannotReachTarget(target->GetGUID());
                 cOwner->StopMoving();
                 i_path = nullptr;
                 return true;
