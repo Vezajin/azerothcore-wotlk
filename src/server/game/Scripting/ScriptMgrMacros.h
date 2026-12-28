@@ -52,6 +52,27 @@ inline T* GetReturnAIScript(std::function<T*(ScriptName*)> executeHook)
     return nullptr;
 }
 
+// The two below loop only over the scripts that enabled the hook.
+template<typename ScriptName>
+inline bool IsValidBoolEnabledHook(uint16 hookType, std::function<bool(ScriptName*)> executeHook)
+{
+    for (auto const& script : ScriptRegistry<ScriptName>::EnabledHooks[hookType])
+        if (executeHook(script))
+            return true;
+
+    return false;
+}
+
+template<typename ScriptName, class T>
+inline T* GetReturnAIEnabledHook(uint16 hookType, std::function<T*(ScriptName*)> executeHook)
+{
+    for (auto const& script : ScriptRegistry<ScriptName>::EnabledHooks[hookType])
+        if (T* scriptAI = executeHook(script))
+            return scriptAI;
+
+    return nullptr;
+}
+
 template<typename ScriptName>
 inline void ExecuteScript(std::function<void(ScriptName*)> executeHook)
 {

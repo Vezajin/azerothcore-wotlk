@@ -26,12 +26,12 @@ bool ScriptMgr::OnGossipHello(Player* player, GameObject* go)
     ASSERT(player);
     ASSERT(go);
 
-    auto ret = IsValidBoolScript<AllGameObjectScript>([&](AllGameObjectScript* script)
+    auto ret = IsValidBoolEnabledHook<AllGameObjectScript>(ALLGAMEOBJECTHOOK_CAN_GAME_OBJECT_GOSSIP_HELLO, [&](AllGameObjectScript* script)
     {
         return script->CanGameObjectGossipHello(player, go);
     });
 
-    if (ret && *ret)
+    if (ret)
     {
         return true;
     }
@@ -46,12 +46,12 @@ bool ScriptMgr::OnGossipSelect(Player* player, GameObject* go, uint32 sender, ui
     ASSERT(player);
     ASSERT(go);
 
-    auto ret = IsValidBoolScript<AllGameObjectScript>([&](AllGameObjectScript* script)
+    auto ret = IsValidBoolEnabledHook<AllGameObjectScript>(ALLGAMEOBJECTHOOK_CAN_GAME_OBJECT_GOSSIP_SELECT, [&](AllGameObjectScript* script)
     {
         return script->CanGameObjectGossipSelect(player, go, sender, action);
     });
 
-    if (ret && *ret)
+    if (ret)
     {
         return true;
     }
@@ -66,12 +66,12 @@ bool ScriptMgr::OnGossipSelectCode(Player* player, GameObject* go, uint32 sender
     ASSERT(go);
     ASSERT(code);
 
-    auto ret = IsValidBoolScript<AllGameObjectScript>([&](AllGameObjectScript* script)
+    auto ret = IsValidBoolEnabledHook<AllGameObjectScript>(ALLGAMEOBJECTHOOK_CAN_GAME_OBJECT_GOSSIP_SELECT_CODE, [&](AllGameObjectScript* script)
     {
         return script->CanGameObjectGossipSelectCode(player, go, sender, action, code);
     });
 
-    if (ret && *ret)
+    if (ret)
     {
         return true;
     }
@@ -86,12 +86,12 @@ bool ScriptMgr::OnQuestAccept(Player* player, GameObject* go, Quest const* quest
     ASSERT(go);
     ASSERT(quest);
 
-    auto ret = IsValidBoolScript<AllGameObjectScript>([&](AllGameObjectScript* script)
+    auto ret = IsValidBoolEnabledHook<AllGameObjectScript>(ALLGAMEOBJECTHOOK_CAN_GAME_OBJECT_QUEST_ACCEPT, [&](AllGameObjectScript* script)
     {
         return script->CanGameObjectQuestAccept(player, go, quest);
     });
 
-    if (ret && *ret)
+    if (ret)
     {
         return true;
     }
@@ -107,12 +107,12 @@ bool ScriptMgr::OnQuestReward(Player* player, GameObject* go, Quest const* quest
     ASSERT(go);
     ASSERT(quest);
 
-    auto ret = IsValidBoolScript<AllGameObjectScript>([&](AllGameObjectScript* script)
+    auto ret = IsValidBoolEnabledHook<AllGameObjectScript>(ALLGAMEOBJECTHOOK_CAN_GAME_OBJECT_QUEST_REWARD, [&](AllGameObjectScript* script)
     {
         return script->CanGameObjectQuestReward(player, go, quest, opt);
     });
 
-    if (ret && *ret)
+    if (ret)
     {
         return false;
     }
@@ -135,10 +135,7 @@ void ScriptMgr::OnGameObjectDestroyed(GameObject* go, Player* player)
 {
     ASSERT(go);
 
-    ExecuteScript<AllGameObjectScript>([&](AllGameObjectScript* script)
-    {
-        script->OnGameObjectDestroyed(go, player);
-    });
+    CALL_ENABLED_HOOKS(AllGameObjectScript, ALLGAMEOBJECTHOOK_ON_GAME_OBJECT_DESTROYED, script->OnGameObjectDestroyed(go, player));
 
     if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
     {
@@ -150,10 +147,7 @@ void ScriptMgr::OnGameObjectDamaged(GameObject* go, Player* player)
 {
     ASSERT(go);
 
-    ExecuteScript<AllGameObjectScript>([&](AllGameObjectScript* script)
-    {
-        script->OnGameObjectDamaged(go, player);
-    });
+    CALL_ENABLED_HOOKS(AllGameObjectScript, ALLGAMEOBJECTHOOK_ON_GAME_OBJECT_DAMAGED, script->OnGameObjectDamaged(go, player));
 
     if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
     {
@@ -165,10 +159,7 @@ void ScriptMgr::OnGameObjectModifyHealth(GameObject* go, Unit* attackerOrHealer,
 {
     ASSERT(go);
 
-    ExecuteScript<AllGameObjectScript>([&](AllGameObjectScript* script)
-    {
-        script->OnGameObjectModifyHealth(go, attackerOrHealer, change, spellInfo);
-    });
+    CALL_ENABLED_HOOKS(AllGameObjectScript, ALLGAMEOBJECTHOOK_ON_GAME_OBJECT_MODIFY_HEALTH, script->OnGameObjectModifyHealth(go, attackerOrHealer, change, spellInfo));
 
     if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
     {
@@ -180,10 +171,7 @@ void ScriptMgr::OnGameObjectLootStateChanged(GameObject* go, uint32 state, Unit*
 {
     ASSERT(go);
 
-    ExecuteScript<AllGameObjectScript>([&](AllGameObjectScript* script)
-    {
-        script->OnGameObjectLootStateChanged(go, state, unit);
-    });
+    CALL_ENABLED_HOOKS(AllGameObjectScript, ALLGAMEOBJECTHOOK_ON_GAME_OBJECT_LOOT_STATE_CHANGED, script->OnGameObjectLootStateChanged(go, state, unit));
 
     if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
     {
@@ -195,10 +183,7 @@ void ScriptMgr::OnGameObjectStateChanged(GameObject* go, uint32 state)
 {
     ASSERT(go);
 
-    ExecuteScript<AllGameObjectScript>([&](AllGameObjectScript* script)
-    {
-        script->OnGameObjectStateChanged(go, state);
-    });
+    CALL_ENABLED_HOOKS(AllGameObjectScript, ALLGAMEOBJECTHOOK_ON_GAME_OBJECT_STATE_CHANGED, script->OnGameObjectStateChanged(go, state));
 
     if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
     {
@@ -210,10 +195,7 @@ void ScriptMgr::OnGameObjectUpdate(GameObject* go, uint32 diff)
 {
     ASSERT(go);
 
-    ExecuteScript<AllGameObjectScript>([&](AllGameObjectScript* script)
-    {
-        script->OnGameObjectUpdate(go, diff);
-    });
+    CALL_ENABLED_HOOKS(AllGameObjectScript, ALLGAMEOBJECTHOOK_ON_GAME_OBJECT_UPDATE, script->OnGameObjectUpdate(go, diff));
 
     if (uint32 const scriptId = go->GetScriptId())
         if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(scriptId))
@@ -224,7 +206,7 @@ GameObjectAI* ScriptMgr::GetGameObjectAI(GameObject* go)
 {
     ASSERT(go);
 
-    auto retAI = GetReturnAIScript<AllGameObjectScript, GameObjectAI>([go](AllGameObjectScript* script)
+    auto retAI = GetReturnAIEnabledHook<AllGameObjectScript, GameObjectAI>(ALLGAMEOBJECTHOOK_GET_GAME_OBJECT_AI, [go](AllGameObjectScript* script)
     {
         return script->GetGameObjectAI(go);
     });
