@@ -314,6 +314,14 @@ void BattlegroundAV::UpdateScore(TeamId teamId, int16 points)
     }
 }
 
+// MoveRandom alone is lost on respawn, which restarts the default movement.
+static void StartWandering(Creature* creature, float distance)
+{
+    creature->SetWanderDistance(distance);
+    creature->SetDefaultMovementType(RANDOM_MOTION_TYPE);
+    creature->GetMotionMaster()->Initialize();
+}
+
 Creature* BattlegroundAV::AddAVCreature(uint16 cinfoid, uint16 type)
 {
     bool isStatic = false;
@@ -354,13 +362,13 @@ Creature* BattlegroundAV::AddAVCreature(uint16 cinfoid, uint16 type)
     if (isStatic)
     {
         if (cinfoid == 10 || cinfoid == 11) // Frostwolf, Alterac Ram
-            creature->GetMotionMaster()->MoveRandom(10.0f);
+            StartWandering(creature, 10.0f);
     }
     else
     {
         if ((cinfoid >= AV_NPC_A_GRAVEDEFENSE0 && cinfoid <= AV_NPC_A_GRAVEDEFENSE3) || // graveyard defenders
             (cinfoid >= AV_NPC_H_GRAVEDEFENSE0 && cinfoid <= AV_NPC_H_GRAVEDEFENSE3))
-            creature->GetMotionMaster()->MoveRandom(5.0f);
+            StartWandering(creature, 5.0f);
     }
 
     uint32 triggerSpawnID = 0;
