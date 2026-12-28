@@ -202,7 +202,6 @@ struct boss_ayamiss : public BossAI
         me->SetCanFly(true);
         me->SetDisableGravity(true);
         me->GetMotionMaster()->MovePoint(POINT_AIR, AyamissAirPos);
-        ScheduleTasks();
     }
 
 private:
