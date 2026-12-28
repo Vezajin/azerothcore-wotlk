@@ -415,7 +415,9 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
     if (owner->IsPlayer() && isControlled() && !isTemporarySummoned() && (getPetType() == SUMMON_PET || getPetType() == HUNTER_PET))
         owner->ToPlayer()->SetLastPetNumber(petInfo->PetNumber);
 
-    owner->GetSession()->AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(std::make_shared<PetLoadQueryHolder>(ownerid, petInfo->PetNumber)))
+    // Update() does nothing until this callback clears m_loading; the pet queue keeps
+    // that wait down to the pet tables' own traffic (see DatabaseEnv.h).
+    owner->GetSession()->AddQueryHolderCallback(CharacterPetDatabase.DelayQueryHolder(std::make_shared<PetLoadQueryHolder>(ownerid, petInfo->PetNumber)))
         .AfterComplete([this, owner, session = owner->GetSession(), isTemporarySummon, current, lastSaveTime = petInfo->LastSaveTime, savedhealth = petInfo->Health, savedmana = petInfo->Mana, healthPct, fullMana]
         (SQLQueryHolderBase const& holder)
     {
@@ -545,7 +547,7 @@ void Pet::SavePetToDB(PetSaveMode mode)
     uint32 curhealth = GetHealth();
     uint32 curmana = GetPower(POWER_MANA);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    CharacterDatabaseTransaction trans = CharacterPetDatabase.BeginTransaction();
     // save auras before possibly removing them
     _SaveAuras(trans);
 
@@ -555,7 +557,7 @@ void Pet::SavePetToDB(PetSaveMode mode)
 
     _SaveSpells(trans);
     GetSpellHistory()->SaveToDB<Pet>(trans);
-    CharacterDatabase.CommitTransaction(trans);
+    CharacterPetDatabase.CommitTransaction(trans);
 
     // current/stable/not_in_slot
     if (mode >= PET_SAVE_AS_CURRENT)
@@ -632,11 +634,13 @@ void Pet::SavePetToDB(PetSaveMode mode)
 
 void Pet::DeleteFromDB(ObjectGuid::LowType guidlow)
 {
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
+    // character_pet stays on CharacterDatabase, in order with SavePetToDB()'s REPLACE;
+    // the pet tables go through CharacterPetDatabase (see DatabaseEnv.h).
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_BY_ID);
     stmt->SetData(0, guidlow);
-    trans->Append(stmt);
+    CharacterDatabase.Execute(stmt);
+
+    CharacterDatabaseTransaction trans = CharacterPetDatabase.BeginTransaction();
 
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME);
     stmt->SetData(0, guidlow);
@@ -654,7 +658,7 @@ void Pet::DeleteFromDB(ObjectGuid::LowType guidlow)
     stmt->SetData(0, guidlow);
     trans->Append(stmt);
 
-    CharacterDatabase.CommitTransaction(trans);
+    CharacterPetDatabase.CommitTransaction(trans);
 }
 
 void Pet::setDeathState(DeathState s, bool /*despawn = false*/)                       // overwrite virtual Creature::setDeathState and Unit::setDeathState
@@ -1732,7 +1736,7 @@ bool Pet::addSpell(uint32 spellId, ActiveStates active /*= ACT_DECIDE*/, PetSpel
 
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_INVALID_PET_SPELL);
             stmt->SetData(0, spellId);
-            CharacterDatabase.Execute(stmt);
+            CharacterPetDatabase.Execute(stmt);
         }
         else
             LOG_ERROR("entities.pet", "Pet::addSpell: Non-existed in SpellStore spell #{} request.", spellId);
@@ -2167,7 +2171,7 @@ void Pet::resetTalentsForAllPetsOf(Player* owner, Pet* onlinePet /*= nullptr*/)
 
     ss << ')';
 
-    CharacterDatabase.Execute(ss.str().c_str());
+    CharacterPetDatabase.Execute(ss.str().c_str());
 }
 
 void Pet::InitTalentForLevel()

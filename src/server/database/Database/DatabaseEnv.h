@@ -33,6 +33,12 @@
 AC_DATABASE_API extern DatabaseWorkerPool<WorldDatabaseConnection> WorldDatabase;
 /// Accessor to the character database
 AC_DATABASE_API extern DatabaseWorkerPool<CharacterDatabaseConnection> CharacterDatabase;
+/// Queue of its own for the pet tables except character_pet, so a pet load does not wait
+/// behind other character writes. Their writes and the pet load use it, which keeps order.
+AC_DATABASE_API extern DatabaseWorkerPool<CharacterDatabaseConnection> CharacterPetDatabase;
+/// Queue of its own for account_data and account_tutorial, so SMSG_AUTH_RESPONSE does not
+/// wait behind bot traffic. Their writes and the session's read use it, which keeps order.
+AC_DATABASE_API extern DatabaseWorkerPool<CharacterDatabaseConnection> CharacterSessionDatabase;
 /// Accessor to the realm/login database
 AC_DATABASE_API extern DatabaseWorkerPool<LoginDatabaseConnection> LoginDatabase;
 

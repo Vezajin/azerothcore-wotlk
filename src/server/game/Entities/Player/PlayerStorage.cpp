@@ -7367,7 +7367,7 @@ void Player::SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logo
     m_achievementMgr->SaveToDB(trans);
     m_reputationMgr->SaveToDB(trans);
     _SaveEquipmentSets(trans);
-    GetSession()->SaveTutorialsData(trans);                 // changed only while character in game
+    GetSession()->SaveTutorialsData();                      // changed only while character in game
     _SaveGlyphs(trans);
     _SaveInstanceTimeRestrictions(trans);
     _SavePlayerSettings(trans);

@@ -19,4 +19,6 @@
 
 DatabaseWorkerPool<WorldDatabaseConnection> WorldDatabase;
 DatabaseWorkerPool<CharacterDatabaseConnection> CharacterDatabase;
+DatabaseWorkerPool<CharacterDatabaseConnection> CharacterPetDatabase;
+DatabaseWorkerPool<CharacterDatabaseConnection> CharacterSessionDatabase;
 DatabaseWorkerPool<LoginDatabaseConnection> LoginDatabase;

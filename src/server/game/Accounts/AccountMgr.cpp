@@ -167,11 +167,11 @@ AccountOpResult AccountMgr::DeleteAccount(uint32 accountId)
     // table realm specific but common for all characters of account for realm
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_TUTORIALS);
     stmt->SetData(0, accountId);
-    CharacterDatabase.Execute(stmt);
+    CharacterSessionDatabase.Execute(stmt);
 
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ACCOUNT_DATA);
     stmt->SetData(0, accountId);
-    CharacterDatabase.Execute(stmt);
+    CharacterSessionDatabase.Execute(stmt);
 
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHARACTER_BAN);
     stmt->SetData(0, accountId);

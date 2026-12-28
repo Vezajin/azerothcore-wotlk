@@ -56,14 +56,6 @@ DatabaseLoader& DatabaseLoader::AddDatabase(DatabaseWorkerPool<T>& pool, std::st
 
     _open.push([this, name, updatesEnabledForThis, &pool]() -> bool
     {
-        std::string const& defaultDatabaseInfo = GetDefaultDatabaseInfo(name);
-        std::string const dbString = sConfigMgr->GetOption<std::string>(name + "DatabaseInfo", defaultDatabaseInfo);
-        if (dbString.empty())
-        {
-            LOG_ERROR(_logger, "Database {} not specified in configuration file!", name);
-            return false;
-        }
-
         uint8 const asyncThreads = sConfigMgr->GetOption<uint8>(name + "Database.WorkerThreads", 1);
         if (asyncThreads < 1 || asyncThreads > 32)
         {
@@ -74,60 +66,7 @@ DatabaseLoader& DatabaseLoader::AddDatabase(DatabaseWorkerPool<T>& pool, std::st
 
         uint8 const synchThreads = sConfigMgr->GetOption<uint8>(name + "Database.SynchThreads", 1);
 
-        pool.SetConnectionInfo(dbString, asyncThreads, synchThreads);
-
-        if (uint32 error = pool.Open())
-        {
-            // Try reconnect
-            if (error == CR_CONNECTION_ERROR)
-            {
-                uint8 const attempts = sConfigMgr->GetOption<uint8>("Database.Reconnect.Attempts", 20);
-                Seconds reconnectSeconds = Seconds(sConfigMgr->GetOption<uint8>("Database.Reconnect.Seconds", 15));
-                uint8 reconnectCount = 0;
-
-                while (reconnectCount < attempts)
-                {
-                    LOG_WARN(_logger, "> Retrying after {} seconds", static_cast<uint32>(reconnectSeconds.count()));
-                    std::this_thread::sleep_for(reconnectSeconds);
-                    error = pool.Open();
-
-                    if (error == CR_CONNECTION_ERROR)
-                    {
-                        reconnectCount++;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-            }
-
-            // Database does not exist
-            if ((error == ER_BAD_DB_ERROR) && updatesEnabledForThis && _autoSetup)
-            {
-                // Try to create the database and connect again if auto setup is enabled
-                if (DBUpdater<T>::Create(pool) && (!pool.Open()))
-                {
-                    error = 0;
-                }
-            }
-
-            // If the error wasn't handled quit
-            if (error)
-            {
-                LOG_ERROR(_logger, "DatabasePool {} NOT opened. There were errors opening the MySQL connections. "
-                          "Check your log file for specific errors", name);
-
-                return false;
-            }
-        }
-        // Add the close operation
-        _close.push([&pool]
-        {
-            pool.Close();
-        });
-
-        return true;
+        return OpenPool(pool, name, asyncThreads, synchThreads, updatesEnabledForThis && _autoSetup);
     });
 
     // Populate and update only if updates are enabled for this pool
@@ -156,6 +95,95 @@ DatabaseLoader& DatabaseLoader::AddDatabase(DatabaseWorkerPool<T>& pool, std::st
         });
     }
 
+    QueuePrepare(pool, name);
+
+    return *this;
+}
+
+template <class T>
+DatabaseLoader& DatabaseLoader::AddOrderedPool(DatabaseWorkerPool<T>& pool, std::string const& name, std::string const& purpose)
+{
+    _open.push([this, name, purpose, &pool]() -> bool
+    {
+        LOG_INFO(_logger, "Opening the {} pool on the {} database", purpose, name);
+        return OpenPool(pool, name, 1, 1, false);
+    });
+
+    QueuePrepare(pool, name);
+
+    return *this;
+}
+
+template <class T>
+bool DatabaseLoader::OpenPool(DatabaseWorkerPool<T>& pool, std::string const& name, uint8 asyncThreads, uint8 synchThreads, bool createIfMissing)
+{
+    std::string const& defaultDatabaseInfo = GetDefaultDatabaseInfo(name);
+    std::string const dbString = sConfigMgr->GetOption<std::string>(name + "DatabaseInfo", defaultDatabaseInfo);
+    if (dbString.empty())
+    {
+        LOG_ERROR(_logger, "Database {} not specified in configuration file!", name);
+        return false;
+    }
+
+    pool.SetConnectionInfo(dbString, asyncThreads, synchThreads);
+
+    if (uint32 error = pool.Open())
+    {
+        // Try reconnect
+        if (error == CR_CONNECTION_ERROR)
+        {
+            uint8 const attempts = sConfigMgr->GetOption<uint8>("Database.Reconnect.Attempts", 20);
+            Seconds reconnectSeconds = Seconds(sConfigMgr->GetOption<uint8>("Database.Reconnect.Seconds", 15));
+            uint8 reconnectCount = 0;
+
+            while (reconnectCount < attempts)
+            {
+                LOG_WARN(_logger, "> Retrying after {} seconds", static_cast<uint32>(reconnectSeconds.count()));
+                std::this_thread::sleep_for(reconnectSeconds);
+                error = pool.Open();
+
+                if (error == CR_CONNECTION_ERROR)
+                {
+                    reconnectCount++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+
+        // Database does not exist
+        if ((error == ER_BAD_DB_ERROR) && createIfMissing)
+        {
+            // Try to create the database and connect again if auto setup is enabled
+            if (DBUpdater<T>::Create(pool) && (!pool.Open()))
+            {
+                error = 0;
+            }
+        }
+
+        // If the error wasn't handled quit
+        if (error)
+        {
+            LOG_ERROR(_logger, "DatabasePool {} NOT opened. There were errors opening the MySQL connections. "
+                      "Check your log file for specific errors", name);
+
+            return false;
+        }
+    }
+    // Add the close operation
+    _close.push([&pool]
+    {
+        pool.Close();
+    });
+
+    return true;
+}
+
+template <class T>
+void DatabaseLoader::QueuePrepare(DatabaseWorkerPool<T>& pool, std::string const& name)
+{
     _prepare.push([this, name, &pool]() -> bool
     {
         if (!pool.PrepareStatements())
@@ -166,8 +194,6 @@ DatabaseLoader& DatabaseLoader::AddDatabase(DatabaseWorkerPool<T>& pool, std::st
 
         return true;
     });
-
-    return *this;
 }
 
 bool DatabaseLoader::Load()
@@ -238,3 +264,5 @@ template AC_DATABASE_API
 DatabaseLoader& DatabaseLoader::AddDatabase<CharacterDatabaseConnection>(DatabaseWorkerPool<CharacterDatabaseConnection>&, std::string const&);
 template AC_DATABASE_API
 DatabaseLoader& DatabaseLoader::AddDatabase<WorldDatabaseConnection>(DatabaseWorkerPool<WorldDatabaseConnection>&, std::string const&);
+template AC_DATABASE_API
+DatabaseLoader& DatabaseLoader::AddOrderedPool<CharacterDatabaseConnection>(DatabaseWorkerPool<CharacterDatabaseConnection>&, std::string const&, std::string const&);

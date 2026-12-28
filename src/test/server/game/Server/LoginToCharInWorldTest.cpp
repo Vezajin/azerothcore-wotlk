@@ -349,7 +349,7 @@ TEST_F(LoginToCharInWorldTest, UnsavedTutorialFlagsSurviveReconnect)
     }
     EXPECT_EQ(savedPackets, 1u);
     // m_TutorialsChanged stays false (returns early without touching DB)
-    staleNew->SaveTutorialsData(nullptr);
+    staleNew->SaveTutorialsData();
 
     // An unchanged session does not resend tutorial flags
     ReconnectLoginPacketCapture::Packets.clear();

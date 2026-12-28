@@ -249,6 +249,8 @@ public:
 
         handler->PSendSysMessage("LoginDatabase queue size: {}", LoginDatabase.QueueSize());
         handler->PSendSysMessage("CharacterDatabase queue size: {}", CharacterDatabase.QueueSize());
+        handler->PSendSysMessage("CharacterPetDatabase queue size: {}", CharacterPetDatabase.QueueSize());
+        handler->PSendSysMessage("CharacterSessionDatabase queue size: {}", CharacterSessionDatabase.QueueSize());
         handler->PSendSysMessage("WorldDatabase queue size: {}", WorldDatabase.QueueSize());
 
         if (Acore::Module::GetEnableModulesList().empty())

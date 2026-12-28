@@ -928,10 +928,12 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
     petStable->CurrentPet->Name = name;
     petStable->CurrentPet->WasRenamed = true;
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // character_pet_declinedname is read by the pet load, so it is written
+    // through CharacterPetDatabase (see DatabaseEnv.h)
+    CharacterDatabaseTransaction declinedTrans = CharacterPetDatabase.BeginTransaction();
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME);
     stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
-    trans->Append(stmt);
+    declinedTrans->Append(stmt);
 
     bool const declinedNamesUsed = sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED);
     if (declinedNamesUsed && isdeclined)
@@ -943,8 +945,9 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
         for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
             stmt->SetData(i + 2, declinedname.name[i]);
 
-        trans->Append(stmt);
+        declinedTrans->Append(stmt);
     }
+    CharacterPetDatabase.CommitTransaction(declinedTrans);
 
     // The client asks for the names again right away
     pet->SetDeclinedNames(declinedNamesUsed && isdeclined ? &declinedname : nullptr);
@@ -953,9 +956,7 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
     stmt->SetData(0, name);
     stmt->SetData(1, _player->GetGUID().GetCounter());
     stmt->SetData(2, pet->GetCharmInfo()->GetPetNumber());
-    trans->Append(stmt);
-
-    CharacterDatabase.CommitTransaction(trans);
+    CharacterDatabase.Execute(stmt);
 
     pet->SetUInt32Value(UNIT_FIELD_PET_NAME_TIMESTAMP, uint32(GameTime::GetGameTime().count())); // cast can't be helped
 }

@@ -4413,9 +4413,10 @@ void Player::DeleteFromDB(ObjectGuid::LowType lowGuid, uint32 accountId, bool up
                 stmt->SetData(0, lowGuid);
                 trans->Append(stmt);
 
+                // pet data table: written through CharacterPetDatabase (see DatabaseEnv.h)
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME_BY_OWNER);
                 stmt->SetData(0, lowGuid);
-                trans->Append(stmt);
+                CharacterPetDatabase.Execute(stmt);
 
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_ACHIEVEMENTS);
                 stmt->SetData(0, lowGuid);

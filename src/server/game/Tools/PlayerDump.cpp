@@ -848,6 +848,8 @@ DumpReturn PlayerDumpReader::LoadDump(std::istream& input, uint32 account, std::
     std::size_t lineNumber = 0;
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // pet data tables are written through CharacterPetDatabase (see DatabaseEnv.h)
+    CharacterDatabaseTransaction petTrans = CharacterPetDatabase.BeginTransaction();
     while (std::getline(input, line))
     {
         ++lineNumber;
@@ -966,7 +968,10 @@ DumpReturn PlayerDumpReader::LoadDump(std::istream& input, uint32 account, std::
 
         FixNULLfields(line);
 
-        trans->Append(line.c_str());
+        if (type == DTT_PET_TABLE || tn == "character_pet_declinedname")
+            petTrans->Append(line.c_str());
+        else
+            trans->Append(line.c_str());
     }
 
     if (input.fail() && !input.eof())
@@ -986,6 +991,8 @@ DumpReturn PlayerDumpReader::LoadDump(std::istream& input, uint32 account, std::
     }
 
     CharacterDatabase.CommitTransaction(trans);
+    if (petTrans->GetSize())
+        CharacterPetDatabase.CommitTransaction(petTrans);
 
     // in case of name conflict player has to rename at login anyway
     sCharacterCache->AddCharacterCacheEntry(ObjectGuid(HighGuid::Player, guid), account, name, gender, race, playerClass, level);

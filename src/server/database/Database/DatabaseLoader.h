@@ -38,6 +38,11 @@ public:
     template <class T>
     DatabaseLoader& AddDatabase(DatabaseWorkerPool<T>& pool, std::string const& name);
 
+    // A second pool on a database registered before it, with its own queue: one async
+    // worker, so its queries stay in order. Updates are left to the first pool.
+    template <class T>
+    DatabaseLoader& AddOrderedPool(DatabaseWorkerPool<T>& pool, std::string const& name, std::string const& purpose);
+
     // Load all databases
     bool Load();
 
@@ -58,6 +63,11 @@ public:
     }
 
 private:
+    template <class T>
+    bool OpenPool(DatabaseWorkerPool<T>& pool, std::string const& name, uint8 asyncThreads, uint8 synchThreads, bool createIfMissing);
+    template <class T>
+    void QueuePrepare(DatabaseWorkerPool<T>& pool, std::string const& name);
+
     bool OpenDatabases();
     bool PopulateDatabases();
     bool UpdateDatabases();

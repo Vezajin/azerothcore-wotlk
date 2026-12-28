@@ -1363,7 +1363,12 @@ void WorldSession::SetAccountData(AccountDataType type, time_t tm, std::string c
     stmt->SetData(1, type);
     stmt->SetData(2, uint32(tm));
     stmt->SetData(3, data);
-    CharacterDatabase.Execute(stmt);
+    // account_data is read by InitializeSession() on CharacterSessionDatabase;
+    // character_account_data by the login holder on CharacterDatabase.
+    if (index == CHAR_REP_ACCOUNT_DATA)
+        CharacterSessionDatabase.Execute(stmt);
+    else
+        CharacterDatabase.Execute(stmt);
 
     m_accountData[type].Time = tm;
     m_accountData[type].Data = data;
@@ -1404,21 +1409,23 @@ void WorldSession::SendTutorialsData()
     SendPacket(&data);
 }
 
-void WorldSession::SaveTutorialsData(CharacterDatabaseTransaction trans)
+// Not part of the character's save transaction: account_tutorial belongs to
+// CharacterSessionDatabase, where InitializeSession() reads it.
+void WorldSession::SaveTutorialsData()
 {
     if (!m_TutorialsChanged)
         return;
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_HAS_TUTORIALS);
     stmt->SetData(0, GetAccountId());
-    bool hasTutorials = bool(CharacterDatabase.Query(stmt));
+    bool hasTutorials = bool(CharacterSessionDatabase.Query(stmt));
 
     stmt = CharacterDatabase.GetPreparedStatement(hasTutorials ? CHAR_UPD_TUTORIALS : CHAR_INS_TUTORIALS);
 
     for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
         stmt->SetData(i, m_Tutorials[i]);
     stmt->SetData(MAX_ACCOUNT_TUTORIAL_VALUES, GetAccountId());
-    trans->Append(stmt);
+    CharacterSessionDatabase.Execute(stmt);
 
     m_TutorialsChanged = false;
 }
@@ -1850,7 +1857,9 @@ void WorldSession::InitializeSession()
         return;
     }
 
-    AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(realmHolder)).AfterComplete([this, cacheVersion](SQLQueryHolderBase const& holder)
+    // Own queue: SMSG_AUTH_RESPONSE waits for this holder, and CharacterDatabase's
+    // queue can hold thousands of bot login and save queries.
+    AddQueryHolderCallback(CharacterSessionDatabase.DelayQueryHolder(realmHolder)).AfterComplete([this, cacheVersion](SQLQueryHolderBase const& holder)
     {
         InitializeSessionCallback(static_cast<AccountInfoQueryHolderPerRealm const&>(holder), cacheVersion);
     });

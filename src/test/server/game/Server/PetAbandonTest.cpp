@@ -163,10 +163,10 @@ private:
     CreatureTemplate* _petTemplate = nullptr;
 };
 
-std::vector<uint32> PopQueuedPreparedStatementIndices()
+std::vector<uint32> PopQueuedPreparedStatementIndices(DatabaseWorkerPool<CharacterDatabaseConnection>& database = CharacterDatabase)
 {
     std::vector<uint32> indices;
-    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+    while (SQLOperation* operation = database.PopQueuedOperationForTest())
     {
         if (auto* task = dynamic_cast<TransactionTask*>(operation))
         {
@@ -308,8 +308,7 @@ TEST_F(PetAbandonTest, RenameWithoutDeclinedFormsClearsOldForms)
     Owner->GetSession()->HandlePetRename(firstRename);
     ASSERT_NE(HunterPet->GetDeclinedNames(), nullptr);
 
-    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
-        delete operation;
+    PopQueuedPreparedStatementIndices(CharacterPetDatabase);
 
     HunterPet->SetByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
 
@@ -320,7 +319,7 @@ TEST_F(PetAbandonTest, RenameWithoutDeclinedFormsClearsOldForms)
     EXPECT_EQ(HunterPet->GetName(), "Волк");
     EXPECT_EQ(HunterPet->GetDeclinedNames(), nullptr);
 
-    std::vector<uint32> statements = PopQueuedPreparedStatementIndices();
+    std::vector<uint32> statements = PopQueuedPreparedStatementIndices(CharacterPetDatabase);
     EXPECT_TRUE(HasQueuedPreparedStatement(statements, CHAR_DEL_CHAR_PET_DECLINEDNAME));
 }
 
@@ -342,7 +341,7 @@ TEST_F(PetAbandonTest, RenameWithDeclinedNamesDisabledDeletesOldFormsWithoutInse
     EXPECT_EQ(HunterPet->GetName(), "Арта");
     EXPECT_EQ(HunterPet->GetDeclinedNames(), nullptr);
 
-    std::vector<uint32> statements = PopQueuedPreparedStatementIndices();
+    std::vector<uint32> statements = PopQueuedPreparedStatementIndices(CharacterPetDatabase);
     EXPECT_TRUE(HasQueuedPreparedStatement(statements, CHAR_DEL_CHAR_PET_DECLINEDNAME));
     EXPECT_FALSE(HasQueuedPreparedStatement(statements, CHAR_ADD_CHAR_PET_DECLINEDNAME));
 }

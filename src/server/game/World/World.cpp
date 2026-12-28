@@ -1352,6 +1352,8 @@ void World::Update(uint32 diff)
         _timers[WUPDATE_PINGDB].Reset();
         LOG_DEBUG("sql.driver", "Ping MySQL to keep connection alive");
         CharacterDatabase.KeepAlive();
+        CharacterPetDatabase.KeepAlive();
+        CharacterSessionDatabase.KeepAlive();
         LoginDatabase.KeepAlive();
         WorldDatabase.KeepAlive();
         sScriptMgr->OnModuleDatabasesKeepAlive();

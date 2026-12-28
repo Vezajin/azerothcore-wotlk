@@ -379,6 +379,8 @@ int main(int argc, char** argv)
         METRIC_VALUE("online_players", sWorldSessionMgr->GetPlayerCount());
         METRIC_VALUE("db_queue_login", uint64(LoginDatabase.QueueSize()));
         METRIC_VALUE("db_queue_character", uint64(CharacterDatabase.QueueSize()));
+        METRIC_VALUE("db_queue_character_pet", uint64(CharacterPetDatabase.QueueSize()));
+        METRIC_VALUE("db_queue_character_session", uint64(CharacterSessionDatabase.QueueSize()));
         METRIC_VALUE("db_queue_world", uint64(WorldDatabase.QueueSize()));
     });
 
@@ -527,7 +529,9 @@ bool StartDB()
     loader
         .AddDatabase(LoginDatabase, "Login")
         .AddDatabase(CharacterDatabase, "Character")
-        .AddDatabase(WorldDatabase, "World");
+        .AddDatabase(WorldDatabase, "World")
+        .AddOrderedPool(CharacterPetDatabase, "Character", "pet data")
+        .AddOrderedPool(CharacterSessionDatabase, "Character", "session data");
 
     if (!loader.Load())
         return false;
@@ -579,6 +583,8 @@ bool StartDB()
 
 void StopDB()
 {
+    CharacterSessionDatabase.Close();
+    CharacterPetDatabase.Close();
     CharacterDatabase.Close();
     WorldDatabase.Close();
     LoginDatabase.Close();
